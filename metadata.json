@@ -1,0 +1,8 @@
+{
+  "name": "FloorRoom — 층 회의실 예약",
+  "description": "같은 층 동료들이 단일 회의실을 주간·월간 달력으로 확인하고 중복 없이 예약할 수 있는 회의실 예약 서비스",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

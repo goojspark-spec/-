@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "Reservation": {
+      "title": "Reservation",
+      "description": "A reservation for the 14F Purchasing/Quality Division Head office / shared meeting room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "enum": ["floor-main"],
+          "description": "Identifier of the single 14F room."
+        },
+        "bookingType": {
+          "type": "string",
+          "enum": ["meeting", "executive"],
+          "description": "Whether this is a standard team meeting or an all-day Division Head visit."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Reservation date in YYYY-MM-DD format."
+        },
+        "startMinutes": {
+          "type": "integer",
+          "description": "Start time in minutes from midnight (480 to 1170, multiple of 30)."
+        },
+        "endMinutes": {
+          "type": "integer",
+          "description": "End time in minutes from midnight (510 to 1200, multiple of 30)."
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Name of the person booking or registering the schedule."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Optional team or department name."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Brief meeting subject or *본부장님 사용*."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional detailed meeting notes."
+        },
+        "colorKey": {
+          "type": "string",
+          "enum": ["blue", "emerald", "amber", "rose", "violet", "slate"],
+          "description": "Calendar block color identifier."
+        },
+        "slotIds": {
+          "type": "array",
+          "description": "List of 30-minute slot lock document IDs reserved by this booking."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the reservation creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "roomId",
+        "bookingType",
+        "date",
+        "startMinutes",
+        "endMinutes",
+        "userName",
+        "department",
+        "title",
+        "notes",
+        "colorKey",
+        "slotIds",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SlotLock": {
+      "title": "SlotLock",
+      "description": "Atomic 30-minute time slot lock preventing double bookings.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "enum": ["floor-main"],
+          "description": "Identifier of the single 14F room."
+        },
+        "reservationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Parent reservation document ID."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Slot date in YYYY-MM-DD format."
+        },
+        "slotMinutes": {
+          "type": "integer",
+          "description": "Slot start time in minutes from midnight."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the reservation creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "roomId",
+        "reservationId",
+        "date",
+        "slotMinutes",
+        "ownerId",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Floor administrator marker document.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Administrator role marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Shared reservations for 14F Purchasing/Quality room."
+    },
+    "/slotLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/SlotLock" },
+      "description": "30-minute slot lock documents used for atomic double-booking prevention."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Floor administrators who can manage any booking."
+    }
+  }
+}

@@ -1,0 +1,170 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'goo.jspark@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidSlotLockId(id) {
+      return id is string && id.size() == 15 && id.matches('^\\d{4}-\\d{2}-\\d{2}_(08|09|1[0-9])(00|30)$');
+    }
+
+    function isValidColorKey(c) {
+      return c in ['blue', 'emerald', 'amber', 'rose', 'violet', 'slate'];
+    }
+
+    function isValidBookingType(t) {
+      return t in ['meeting', 'executive'];
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll([
+          'roomId', 'bookingType', 'date', 'startMinutes', 'endMinutes',
+          'userName', 'department', 'title', 'notes',
+          'colorKey', 'slotIds', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'bookingType', 'date', 'startMinutes', 'endMinutes',
+          'userName', 'department', 'title', 'notes',
+          'colorKey', 'slotIds', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == 'floor-main'
+        && isValidBookingType(data.bookingType)
+        && isValidDateStr(data.date)
+        && data.startMinutes is int
+        && data.endMinutes is int
+        && data.startMinutes >= 480
+        && data.startMinutes <= 1170
+        && data.endMinutes >= 510
+        && data.endMinutes <= 1200
+        && data.endMinutes > data.startMinutes
+        && (data.startMinutes % 30) == 0
+        && (data.endMinutes % 30) == 0
+        && (data.bookingType != 'executive' || (data.startMinutes == 480 && data.endMinutes == 1200))
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 40
+        && data.department is string && data.department.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.notes is string && data.notes.size() <= 300
+        && isValidColorKey(data.colorKey)
+        && data.slotIds is list
+        && data.slotIds.size() >= 1
+        && data.slotIds.size() <= 24
+        && data.slotIds.size() == ((data.endMinutes - data.startMinutes) / 30)
+        && isValidSlotLockId(data.slotIds[0])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlotLock(data) {
+      return data.keys().hasAll(['roomId', 'reservationId', 'date', 'slotMinutes', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['roomId', 'reservationId', 'date', 'slotMinutes', 'ownerId', 'createdAt'])
+        && data.roomId == 'floor-main'
+        && isValidId(data.reservationId)
+        && isValidDateStr(data.date)
+        && data.slotMinutes is int
+        && data.slotMinutes >= 480
+        && data.slotMinutes <= 1170
+        && (data.slotMinutes % 30) == 0
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Reservations Collection ---
+    match /reservations/{reservationId} {
+      allow get: if isVerified() && isValidId(reservationId) && existing().roomId == 'floor-main';
+      allow list: if isVerified() && existing().roomId == 'floor-main';
+
+      allow create: if isVerified()
+        && isValidId(reservationId)
+        && isValidReservation(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(reservationId)
+        && isValidReservation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().roomId == existing().roomId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          existing().ownerId == request.auth.uid
+        )
+        && (
+          // Action 1: Update booking details only
+          incoming().diff(existing()).affectedKeys().hasOnly(['bookingType', 'userName', 'department', 'title', 'notes', 'colorKey', 'updatedAt']) ||
+          // Action 2: Reschedule date/time and details
+          incoming().diff(existing()).affectedKeys().hasOnly(['bookingType', 'date', 'startMinutes', 'endMinutes', 'slotIds', 'userName', 'department', 'title', 'notes', 'colorKey', 'updatedAt'])
+        );
+
+      allow delete: if isVerified()
+        && isValidId(reservationId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // --- SlotLocks Collection (Atomic Double-Booking Guard) ---
+    match /slotLocks/{lockId} {
+      allow get: if isVerified() && isValidSlotLockId(lockId) && (resource == null || existing().roomId == 'floor-main');
+      allow list: if isVerified() && existing().roomId == 'floor-main';
+
+      allow create: if isVerified()
+        && isValidSlotLockId(lockId)
+        && isValidSlotLock(incoming())
+        && lockId[0:10] == incoming().date
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/reservations/$(incoming().reservationId));
+
+      allow update: if false;
+
+      allow delete: if isVerified()
+        && isValidId(lockId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // --- Admins Collection ---
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+  }
+}
